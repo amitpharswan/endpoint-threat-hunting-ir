@@ -1,32 +1,37 @@
-# Attack 5 — SSH Authorized Keys Abuse
-## Final Incident Investigation and Response Report
+# SSH Authorized Keys Abuse
 
-**Project:** Linux Attacks — SOC Detection and Response Platform  
-**Attack Number:** 5 of 6  
-**Investigation Date:** 28 November 2026  
-**MITRE ATT&CK:** T1098.004 — Account Manipulation: SSH Authorized Keys  
-**Status:** Technical lifecycle completed (Stages 1–14); final repository publication pending
+SSH authorized-keys abuse occurs when an additional public key is added to a user's `authorized_keys` file. If the SSH server accepts that key, its corresponding private-key holder can authenticate as the account without entering the account password.
+
+## 1. MITRE ATT&CK mapping
+
+| Technique | ID | Observed relevance |
+|:---|:---|:---|
+| Account Manipulation: SSH Authorized Keys | T1098.004 | A public key was added to the target account's `authorized_keys` file to enable password-independent SSH access. |
+
+**Potential impact:** An unauthorized key can provide continued SSH access to the affected account, including after its password is changed. Further access depends on the privileges and permissions of that account.
 
 ---
 
-## 1. Executive Summary
+## 2. Summary
 
-A controlled SSH Authorized Keys Abuse simulation was performed against an Ubuntu Linux endpoint using Kali Linux as the attacker environment.
+A controlled SSH authorized-keys abuse simulation was conducted against an Ubuntu Linux endpoint from Kali Linux.
 
-A dedicated ED25519 SSH key pair was generated on Kali Linux. The public key was installed in the `authorized_keys` file of the designated Ubuntu test account, `soc_test`. The SSH service subsequently accepted authentication using that key, demonstrating password-independent access to the test account.
+An ED25519 key pair was generated on Kali, and its public key was added to the `authorized_keys` file for the Ubuntu test account `soc_test`. The SSH server accepted the key, confirming that the key holder could authenticate to the account without using its password.
 
-The activity was monitored through Linux auditd, SSH authentication logs, Splunk Enterprise and Velociraptor. Audit records confirmed creation and permission changes to the authorized-keys file. SSH authentication logs confirmed successful public-key authentication. Velociraptor provided endpoint account and authorized-keys findings.
+The activity was investigated using Linux auditd, SSH authentication logs, Splunk Enterprise and Velociraptor. Audit records documented creation and permission changes to the authorized-keys file, while SSH logs confirmed successful public-key authentication. Velociraptor findings corroborated the affected account and key artifact.
 
-The lab-generated public key was removed after evidence preservation. A subsequent SSH test from Kali confirmed that the same key was rejected. Auditd recorded successful deletion of the authorized-keys file.
+After evidence collection, the lab-generated key was removed. A subsequent key-only SSH test from Kali showed that the same key was rejected. Auditd recorded successful deletion of the authorized-keys file.
 
-The Splunk detection alert was configured and the user confirmed that it triggered successfully. Four attack-specific dashboard panels were added to the consolidated Linux SOC dashboard.
+The Splunk detection alert was confirmed to have triggered, and four attack-specific panels were added to the consolidated Linux SOC dashboard. The nine-file evidence package passed its recorded SHA-256 manifest check.
 
-**Final assessment:** The controlled simulation successfully demonstrated SSH authorized-key persistence and its detection. The lab key was removed, and the old key could no longer authenticate.
+**Outcome:** The simulation demonstrated SSH authorized-key persistence and successful password-independent access to `soc_test`. The lab key was removed, and the same key could no longer authenticate.
 
-## 2. Environment and Scope
+## 3. Environment and Telemetry
+
+### 3.1 Laboratory environment
 
 | Component | Details |
-|---|---|
+|:---|:---|
 | Attacker | Kali Linux ARM64 |
 | Attacker IP | `192.168.64.6` |
 | Target | Ubuntu Linux ARM64 |
@@ -35,77 +40,75 @@ The Splunk detection alert was configured and the user confirmed that it trigger
 | Affected account | `soc_test` |
 | Account UID | `1003` |
 | SIEM | Splunk Enterprise |
-| Endpoint investigation | Velociraptor |
-| System auditing | Linux auditd |
-| Authentication monitoring | SSH and `/var/log/auth.log` |
 | Splunk index | `main` |
 | Audit sourcetype | `linux:audit` |
 | Authentication sourcetype | `auth-3` |
+| Endpoint investigation | Velociraptor |
+| System auditing | Linux auditd |
+| Authentication log | `/var/log/auth.log` |
 
-The activity was restricted to the designated lab account and controlled virtual machines.
+The activity was restricted to the designated test account and controlled virtual machines.
 
-## 3. Attack Description and MITRE ATT&CK Mapping
+### 3.2 Telemetry sources
 
-**Technique:** T1098.004 — Account Manipulation: SSH Authorized Keys.
+| Source | Investigation use |
+|:---|:---|
+| `/var/log/audit/audit.log` | Authorized-keys file creation, permission changes and deletion |
+| `/var/log/auth.log` | SSH password and public-key authentication |
+| SSH service journal | SSH connection and authentication activity |
+| Splunk | Centralized event searches, detection and alert validation |
+| Velociraptor | Account and authorized-keys artifact investigation |
 
-SSH authorized-key abuse occurs when an additional public key is placed in a user's `authorized_keys` file. If the SSH server accepts that key, its corresponding private-key holder can authenticate as that account without using the account password.
+The audit rule key used in the investigation was `edr_ssh_keys`.
 
-The persistence mechanism investigated in this exercise was:
+## 4. Attack Preparation
 
-`/home/soc_test/.ssh/authorized_keys`
+*The file examined in this simulation was: `/home/soc_test/.ssh/authorized_keys`*
+1. Generate a dedicated ED25519 key pair on Kali.
+2. Add the public key to the target account's `authorized_keys` file.
+3. Set the SSH directory and file permissions.
+4. Authenticate to the target using the corresponding private key.
+5. Detect and investigate the file and authentication activity.
+6. Remove the lab-generated key and test whether it is still accepted.
 
-The simulation demonstrated:
 
-1. Generation of a dedicated ED25519 key pair.
-2. Installation of the public key in the target account.
-3. Appropriate SSH directory and file permissions.
-4. Successful authentication using the new key.
-5. Detection and investigation of the file and authentication activity.
-6. Removal of the lab-generated key and verification that it was rejected.
+| Item | Recorded value |
+|:---|:---|
+| Key generation time | `12:19:49 IST` |
+| Private key | `/home/kali/.ssh/attack5_soc_test_ed25519` |
+| Public key | `/home/kali/.ssh/attack5_soc_test_ed25519.pub` |
+| Key comment | `attack5-authorized-keys-lab` |
+| Key fingerprint | `SHA256:ziQyMjpwmIA+p9Xr+QYY9QtDfojruy6L7jfYo8AzCao` |
 
-**Potential security impact:** Unauthorized SSH access to the affected account, persistence across password changes, and potential further access depending on the privileges of the compromised account.
-
-No privilege escalation or access to another account was demonstrated in this exercise.
-
-## 4. Attack Execution and Verification
-
-A dedicated ED25519 key pair was generated on Kali Linux.
-
-- Key generation time: `12:19:49 IST`
-- Private key: `/home/kali/.ssh/attack5_soc_test_ed25519`
-- Public key: `/home/kali/.ssh/attack5_soc_test_ed25519.pub`
-- Key comment: `attack5-authorized-keys-lab`
-- Fingerprint:
-
-`SHA256:ziQyMjpwmIA+p9Xr+QYY9QtDfojruy6L7jfYo8AzCao`
-
-The public key was installed in the target account's authorized-keys file.
-
-The resulting file had these observed properties:
+The public key was installed in the target account's authorized-keys file. The resulting file properties were:
 
 | Property | Observed value |
-|---|---|
+|:---|:---|
 | Path | `/home/soc_test/.ssh/authorized_keys` |
 | Size | 109 bytes |
-| Inode | 1048330 |
-| Owner | `soc_test` (UID 1003) |
+| Inode | `1048330` |
+| Owner | `soc_test` (UID `1003`) |
 | Group | `soc_test` |
 | File permissions | `0600` |
 | `.ssh` directory permissions | `0700` |
 | Home directory permissions | `0750` |
 
-The key fingerprint calculated on Ubuntu matched the fingerprint generated on Kali.
+The fingerprint calculated on Ubuntu matched the fingerprint generated on Kali. This confirmed that the public key installed on the target corresponded to the generated key pair.
 
-SSH authentication was successfully tested with public-key authentication. The target accepted the key for `soc_test` from `192.168.64.6`.
+## 5. Attack Execution and Verification
 
-This confirmed that the simulated persistence mechanism worked.
+The SSH service accepted public-key authentication from Kali (`192.168.64.6`) for the Ubuntu account `soc_test`.
 
-## 5. Attack Timeline
+The successful authentication record contained the expected source IP, account, ED25519 key type and key fingerprint.
 
-All timestamps below are in IST (UTC+05:30).
+**Execution result:** Successful SSH authentication using the lab-generated ED25519 key. This demonstrated password-independent access to the designated test account.
+
+## 6. Attack Timeline
+
+All timestamps are in IST (UTC+05:30).
 
 | Timestamp | Event |
-|---|---|
+|:---|:---|
 | 12:19:49 | ED25519 lab key pair generated on Kali |
 | 12:20:42.228 | First password authentication accepted for `soc_test` |
 | 12:21:30.976 | Second password authentication accepted |
@@ -115,27 +118,16 @@ All timestamps below are in IST (UTC+05:30).
 | 12:22:50.919 | SSH accepted public-key authentication for `soc_test` |
 | 12:22:51 | SSH test session closed |
 | 12:59:06.161 | Lab `authorized_keys` file deleted |
-| 13:00:15 | Post-remediation SSH authentication connection closed during pre-authentication |
-| 13:02:56 | Password authentication for the separate `victim` account succeeded |
+| 13:00:15 | Post-remediation SSH connection closed during pre-authentication |
+| 13:02:56 | Password authentication succeeded for the separate `victim` account |
 
-The successful public-key authentication was recorded in `/var/log/auth.log` with the expected source IP, account, key type and fingerprint.
+The successful public-key authentication was recorded in `/var/log/auth.log`, including the expected source IP, account, key type and fingerprint.
 
-## 6. Splunk Monitoring and Detection Engineering
+## 7. Splunk Monitoring and Detection Engineering
 
-### 6.1 Telemetry sources
+### 7.1 Audit-based detection
 
-The following telemetry was used:
-
-- Linux auditd records from `/var/log/audit/audit.log`.
-- SSH authentication records from `/var/log/auth.log`.
-- SSH service journal records.
-- Audit events associated with the `edr_ssh_keys` key.
-
-Splunk received the relevant audit and authentication events in index `main`.
-
-### 6.2 Audit-based detection SPL
-
-The following search identifies successful audit operations associated with the SSH authorized-keys monitoring rule:
+The following SPL search identifies successful audit operations associated with the `edr_ssh_keys` audit rule:
 
 ```spl
 index=main host="amit-QEMU-Virtual-Machine"
@@ -165,17 +157,17 @@ success="yes"
 | convert ctime(first_seen) ctime(last_seen)
 ```
 
-The installation activity produced three successful audit SYSCALL events:
+The installation activity produced three successful audit `SYSCALL` events:
 
 - Permission change.
 - Authorized-keys file open/create through `bash`.
 - Permission change.
 
-The associated audit PATH records identified the actual file path.
+The associated audit `PATH` records identified the affected file.
 
-### 6.3 Authentication detection SPL
+### 7.2 Public-key authentication search
 
-The following search identifies successful and failed public-key authentication events for the affected account:
+The following search identifies accepted and failed public-key authentication messages present in the authentication telemetry:
 
 ```spl
 index=main host="amit-QEMU-Virtual-Machine"
@@ -190,61 +182,70 @@ sourcetype="auth-3"
 
 The successful authentication was confirmed for:
 
-- User: `soc_test`
-- Source: `192.168.64.6`
-- Key type: ED25519
-- Fingerprint: `SHA256:ziQyMjpwmIA+p9Xr+QYY9QtDfojruy6L7jfYo8AzCao`
+| Field | Observed value |
+|:---|:---|
+| User | `soc_test` |
+| Source IP | `192.168.64.6` |
+| Key type | ED25519 |
+| Fingerprint | `SHA256:ziQyMjpwmIA+p9Xr+QYY9QtDfojruy6L7jfYo8AzCao` |
 
-**Detection limitation:** The server journal recorded the post-remediation connection closing during pre-authentication, and the Kali client transcript explicitly showed the key being offered and rejected. An explicit `Failed publickey` message was not observed in the supplied `auth.log` output. Therefore, the post-remediation rejection should not be represented as an independently ingested failed-public-key event in Splunk.
+**Detection limitation:** The post-remediation SSH journal recorded the connection closing during pre-authentication, and the Kali client transcript showed that the key was offered but not accepted. An explicit `Failed publickey` message was not present in the supplied `auth.log` output. Therefore, the key rejection should not be described as a failed-public-key event independently confirmed in Splunk.
 
-## 7. Splunk Alert Configuration and Validation
+### 7.3 Detection scope
 
-**Alert name:** `Linux - SSH Authorized Keys Abuse Detection`
+The investigation correlated authorized-keys file activity with SSH public-key authentication. This helped distinguish the file modification from the subsequent use of the key.
 
-| Setting | Configuration |
-|---|---|
+## 8. Splunk Alert Configuration and Validation
+
+| Setting | Configured value |
+|:---|:---|
+| Alert name | `Linux - SSH Authorized Keys Abuse Detection` |
 | Alert type | Scheduled |
-| Schedule | Every 5 minutes |
-| Search time range | Earliest `-5m`, latest `now` |
-| Trigger condition | Result count greater than 0 |
-| Trigger mode | Once |
+| Schedule | Every five minutes (`*/5 * * * *`) |
+| Time range in alert editor | Last 15 minutes |
+| SPL search window | Last 10 minutes (`earliest=-10m`) |
+| Trigger condition | Number of results greater than 0 |
+| Trigger setting | Once |
 | Throttling | 10 minutes |
-| Throttle grouping | Host |
+| Action | Add to Triggered Alerts |
+| Permissions | Private |
+| severity | High |
+| Expiration | 24 hours |
 
-**Validation result:** The alert was created and the user confirmed that it triggered successfully.
+**Validation result:** The alert was created and its trigger was confirmed during the exercise.
 
-This confirms the alert trigger validation requirement for this attack.
+## 9. Velociraptor Investigation
 
-## 8. Velociraptor Threat Hunting
+Velociraptor was used to examine the target account and the SSH authorized-keys artifact.
 
-Velociraptor was used to investigate the target account and the SSH authorized-keys artifact.
+### 9.1 Account enumeration
 
-### Account enumeration
+The `Linux.Sys.Users` artifact returned 52 user records. The relevant account was:
 
-The `Linux.Sys.Users` artifact returned 52 user records.
+| Field | Finding |
+|:---|:---|
+| Username | `soc_test` |
+| UID | `1003` |
+| Home directory | `/home/soc_test` |
+| Shell | `/bin/bash` |
 
-The relevant account was:
-
-- Username: `soc_test`
-- UID: `1003`
-- Home directory: `/home/soc_test`
-- Shell: `/bin/bash`
-
-### Authorized-keys investigation
+### 9.2 Authorized-keys findings
 
 The authorized-keys collection identified:
 
 - File: `/home/soc_test/.ssh/authorized_keys`
 - Key type: `ssh-ed25519`
 - Comment: `attack5-authorized-keys-lab`
-- Matching ED25519 fingerprint.
-- File owner and permissions consistent with the target account.
+- Fingerprint: matched the generated ED25519 key.
+- Ownership and permissions: consistent with the target account.
 
-The endpoint metadata and key fingerprint corroborated the installation observed in auditd.
+These findings corroborated the authorized-keys installation recorded by auditd.
 
 **Collection limitation:** The Velociraptor findings were reviewed, but a separate raw Velociraptor export was not confirmed in the final nine-file DFIR package.
 
-## 9. DFIR Investigation Findings
+## 10. DFIR Findings and Impact Assessment
+
+### 10.1 Evidence correlation
 
 The investigation correlated:
 
@@ -256,9 +257,9 @@ The investigation correlated:
 6. Kali SSH client debug output.
 7. Post-remediation deletion and authentication testing.
 
-### Audit findings
+### 10.2 Audit findings
 
-At `12:21:31.242`, auditd recorded the authorized-keys creation operation.
+At `12:21:31.242 IST`, auditd recorded the authorized-keys creation operation.
 
 The PATH record identified:
 
@@ -266,39 +267,41 @@ The PATH record identified:
 
 The operation used `openat` with write, create and append flags.
 
-At `12:21:31.249`, auditd recorded the permission change to `0600`.
+At `12:21:31.249 IST`, auditd recorded the permission change to `0600`.
 
-At `12:59:06.161`, auditd recorded the removal operation:
+At `12:59:06.161 IST`, auditd recorded the file removal:
 
-- Command: `rm -- /home/soc_test/.ssh/authorized_keys`
-- System call: `unlinkat`
-- Result: `success=yes`
-- Exit code: `0`
-- PATH record: `nametype=DELETE`
-- Audit key: `edr_ssh_keys`
+| Field | Recorded value |
+|:---|:---|
+| Command | `rm -- /home/soc_test/.ssh/authorized_keys` |
+| System call | `unlinkat` |
+| Result | `success=yes` |
+| Exit code | `0` |
+| PATH record | `nametype=DELETE` |
+| Audit key | `edr_ssh_keys` |
 
-### Scope and impact
+### 10.3 Scope and impact
 
-The demonstrated effect was password-independent SSH access to the designated `soc_test` account.
+The demonstrated impact was password-independent SSH access to the designated `soc_test` account.
 
-The available evidence does not demonstrate:
+The available evidence did not demonstrate:
 
 - Privilege escalation.
-- Access to another user account.
+- Access to another user account through the lab key.
 - Unauthorized root shell access.
 - Lateral movement to another system.
-- Further persistence mechanisms beyond the lab authorized key.
+- Persistence mechanisms beyond the lab-generated authorized key.
 
-## 10. Evidence Preservation and Integrity
+These findings are limited to the evidence collected and activity examined during the exercise.
 
-**Evidence directory:**
+## 11. Evidence Preservation and Integrity Verification
 
-`/home/victim/attack5_dfir`
+**Evidence directory:** `/home/victim/attack5_dfir`
 
 The core evidence package contained nine files:
 
 | Evidence file | Purpose |
-|---|---|
+|:---|:---|
 | `audit.log` | Linux audit records |
 | `auth.log` | SSH authentication records |
 | `ssh_journal.txt` | SSH service journal |
@@ -309,13 +312,13 @@ The core evidence package contained nine files:
 | `KaliRes.txt` | Original Kali SSH execution transcript |
 | `attack5_post_remediation_key_test.txt` | Post-remediation SSH test transcript |
 
-The Kali execution transcript had SHA-256:
+The Kali execution transcript had the following SHA-256 hash:
 
 `c1f23182fd673287ae04655c5ed9cda68a8f67e7d3cdbe6534f4faee01e074dc`
 
-The SHA-256 manifest was updated after adding the post-remediation transcript.
+The SHA-256 manifest was updated after the post-remediation transcript was added.
 
-**Integrity validation:** The user ran:
+Integrity was checked using:
 
 ```bash
 sudo sha256sum -c SHA256SUMS
@@ -323,61 +326,61 @@ sudo sha256sum -c SHA256SUMS
 
 All nine listed files returned `OK`.
 
-The manifest therefore passed the reported integrity check. Individual digest values for the other eight files should be taken directly from the preserved `SHA256SUMS` file rather than reconstructed in this report.
+The manifest therefore passed the recorded integrity check. Individual hashes for the other eight files are retained in `SHA256SUMS` and are not reconstructed in this report.
 
-## 11. Incident Response
+## 12. Incident Response
 
-The incident was identified as a controlled SSH authorized-key persistence simulation.
+The activity was identified as a controlled SSH authorized-key persistence simulation. Response actions focused on confirming the affected account and key, preserving evidence, removing the lab-generated key and validating the result.
 
-Response actions:
+Actions taken:
 
 1. Confirmed the affected account and public-key fingerprint.
 2. Preserved audit, authentication, journal and execution evidence.
-3. Preserved the authorized-keys state and audit records.
+3. Preserved the authorized-keys state and related audit records.
 4. Removed only the lab-generated authorized key.
 5. Retained the `.ssh` directory and existing `known_hosts` files.
-6. Verified the authorized-keys file was absent.
+6. Verified that the authorized-keys file was absent.
 
-No broad account deletion, SSH service shutdown or unrelated key removal was necessary.
+The response did not require broad account deletion, SSH service shutdown or removal of unrelated keys.
 
-## 12. Remediation and Security Hardening
+## 13. Remediation and Security Hardening
 
-The root cause simulated in this exercise was the ability to add an SSH public key to an account's authorized-keys file.
+### 13.1 Applied remediation
 
-The lab-generated key was removed using:
+The simulated persistence mechanism was removed by deleting the lab-generated authorized-keys file:
 
 ```bash
 sudo rm -- /home/soc_test/.ssh/authorized_keys
 ```
 
-The removal was restricted to the lab-generated file.
+The removal was limited to `/home/soc_test/.ssh/authorized_keys`.
 
-The `.ssh` directory remained present with mode `0700` and owner `soc_test`.
+The `.ssh` directory remained present with mode `0700` and owner `soc_test`. The existing `known_hosts` and `known_hosts.old` files were retained.
 
-The existing `known_hosts` and `known_hosts.old` files were preserved.
-
-Recommended preventive controls:
+### 13.2 Recommended preventive controls
 
 - Restrict write access to users' SSH directories and authorized-keys files.
-- Monitor changes to authorized-keys files using auditd.
+- Monitor authorized-keys file changes with auditd.
 - Alert on unexpected public-key additions.
 - Review SSH public keys periodically.
 - Remove stale or unauthorized public keys.
 - Restrict SSH access through network controls.
-- Correlate public-key authentication with file modification events.
-- Investigate unexpected changes to privileged accounts' SSH keys.
+- Correlate public-key authentication with authorized-keys file modifications.
+- Investigate unexpected SSH key changes on privileged accounts.
 
-## 13. Post-Remediation Validation
+These are preventive recommendations; they are not additional controls claimed as implemented in this exercise.
 
-### 13.1 File removal
+## 14. Post-Remediation Validation
+
+### 14.1 Authorized-keys file removal
 
 The target confirmed:
 
 `PASS: Lab authorized_keys file removed`
 
-Auditd corroborated deletion at `12:59:06.161 IST` with a successful `unlinkat` operation and `nametype=DELETE`.
+Auditd corroborated the deletion at `12:59:06.161 IST` with a successful `unlinkat` operation and `nametype=DELETE`.
 
-### 13.2 Old key rejection
+### 14.2 Re-test using the original key
 
 The same ED25519 key was tested again from Kali with:
 
@@ -398,75 +401,26 @@ No remote `id` output was produced.
 
 The SSH journal recorded the connection closing during authentication for `soc_test` from Kali at `13:00:15`.
 
-### 13.3 Legitimate SSH functionality
+### 14.3 SSH service availability
 
 At `13:02:56`, the server recorded successful password authentication for the separate `victim` account from Kali.
 
-This confirms that the SSH service remained available for that account. It does not independently establish post-remediation password authentication for `soc_test`.
+This confirms that SSH remained available for that account. It does not independently establish post-remediation password authentication for `soc_test`.
 
-**Post-remediation result:** The lab key was removed and the same key could no longer authenticate to the designated test account.
+### 14.4 Validation result
 
-## 14. Splunk SOC Dashboard
+**The lab-generated key was removed, and the same key could no longer authenticate to the designated test account.** Auditd confirmed the deletion, while the Kali client transcript showed that the server rejected the key.
 
-The existing consolidated dashboard was:
+## 15. Splunk Dashboard 
 
-`Linux SOC - Attack Detection & Response`
+**Dashboard name:** `Linux SOC - Attack Detection & Response`
 
-Four Attack 5 panels were added:
-
-1. **SSH Authorized Keys — File Changes Over Time**  
-   Column chart displaying authorized-keys file activity.
-
-2. **SSH Authorized Keys — File and Account Attribution**  
-   Statistics table showing processes, actor UIDs, login UIDs and audit operations.
-
-3. **SSH Public-Key Authentication Outcomes**  
-   Column chart showing accepted and failed public-key authentication events where available.
-
-4. **SSH Authorized Keys — Key Fingerprint and Access Details**  
-   Statistics table correlating successful public-key authentication with authorized-keys audit activity.
+| Dashboard panel | Purpose |
+|:---|:---|
+| SSH Authorized Keys — File Changes Over Time | Column chart showing authorized-keys file activity |
+| SSH Authorized Keys — File and Account Attribution | Statistics table showing processes, actor UIDs, login UIDs and audit operations |
+| SSH Public-Key Authentication Outcomes | Column chart showing accepted and failed public-key authentication events where available |
+| SSH Authorized Keys — Key Fingerprint and Access Details | Statistics table correlating successful public-key authentication with authorized-keys audit activity |
 
 The fourth panel was refined to exclude unrelated historical `sudo` events that matched broad raw-text searches.
 
-## 15. Final Assessment
-
-| Requirement | Result |
-|---|---|
-| Attack understood and MITRE mapped | Complete |
-| Environment prepared | Complete |
-| Controlled attack executed | Complete |
-| Attack effects verified | Complete |
-| Splunk monitoring validated | Complete |
-| Detection search developed and validated | Complete |
-| Splunk alert created and triggered | Complete |
-| Velociraptor hunting performed | Complete |
-| DFIR investigation performed | Complete |
-| Evidence preserved and hashes verified | Complete |
-| Incident response documented | Complete |
-| Lab key removed and remediation applied | Complete |
-| Post-remediation validation performed | Complete |
-| Four dashboard panels added | Complete |
-| Final report prepared | Complete |
-| GitHub repository publication | Pending verification |
-
-### Conclusion
-
-Attack 5 successfully demonstrated SSH authorized-key persistence against a controlled Ubuntu test account.
-
-The activity was detected through Linux auditd and SSH authentication telemetry, monitored in Splunk, investigated using Velociraptor and correlated through a DFIR timeline.
-
-The lab-generated public key was removed after evidence preservation. The deletion was confirmed by auditd, and a subsequent key-only SSH test demonstrated that the same key was rejected.
-
-The Splunk alert was confirmed triggered, all four dashboard panels were added, and the nine-file evidence manifest passed SHA-256 verification.
-
-**Attack 5 technical lifecycle: COMPLETE — Stages 1–14 validated and Stage 15 report prepared.**
-
-**Outstanding publication task:** Add this report, relevant screenshots, detection documentation and any available supplementary exports to the project GitHub repository, then verify the commit and repository contents.
-
----
-
-**Evidence location:** `/home/victim/attack5_dfir`  
-**Primary timeline:** `attack5_timeline.txt`  
-**Integrity manifest:** `SHA256SUMS`  
-**Alert:** `Linux - SSH Authorized Keys Abuse Detection`  
-**Dashboard:** `Linux SOC - Attack Detection & Response`
